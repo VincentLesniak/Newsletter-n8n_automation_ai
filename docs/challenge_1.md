@@ -1,1 +1,0 @@
-Identiﬁer un restaurant près de chez vous proposant un « plat du jour » et envoyer chaque jour ouvré à 10h une notiﬁcation à votre équipe le décrivant
