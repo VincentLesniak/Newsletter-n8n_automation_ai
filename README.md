@@ -2,6 +2,11 @@
 
 **Une newsletter personnalisée : chaque abonné reçoit les articles qui correspondent à ses centres d'intérêt, à l'heure qu'il a choisie.**
 
+**Application testée avec 10 000 utilisateurs sur 24h à différentes intensités, plages horaires, etc.**
+0.6% d'erreur était des tests de l'ancienne version, 100% reliability
+<img width="1314" height="244" alt="image" src="https://github.com/user-attachments/assets/5fefd67a-84e5-4f3c-affc-0594cbc94615" />
+
+
 Persona récupère l'actualité depuis des flux RSS, demande à une IA locale de noter chaque article par thème, puis envoie à chaque abonné sa propre sélection. Tout fonctionne avec **n8n** et **Docker**, sur une seule machine, sans service d'IA payant.
 
 <img width="1611" height="954" alt="image" src="https://github.com/user-attachments/assets/3f2c9fa2-2106-4c7e-9a73-f8225d946209" />
@@ -152,6 +157,9 @@ Mesures faites sur un PC personnel, avec des abonnés fictifs et Mailpit. Un vra
 - **La date du dernier envoi remplace un simple « déjà reçu ».** Il n'y a rien à remettre à zéro à minuit, et un abonné servi aujourd'hui ne l'est pas deux fois.
 - **Les abonnés sont sélectionnés dès que leur heure est passée**, et non à la minute exacte. Une coupure ne fait perdre aucun envoi de la journée.
 - **L'IA reste en local.** Les données des abonnés ne partent pas vers un service d'IA externe.
+
+<img width="1314" height="244" alt="image" src="https://github.com/user-attachments/assets/88fda805-dee6-49d0-9882-b1078c8877af" />
+
 
 ## Limites et améliorations
 
