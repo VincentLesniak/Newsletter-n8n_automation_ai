@@ -1,0 +1,299 @@
+{
+  "name": "Newsletter_Generator_v2",
+  "nodes": [
+    {
+      "parameters": {
+        "collection": "users_v2",
+        "options": {
+          "limit": 500,
+          "sort": "{ \"frequency\": 1 }"
+        },
+        "query": "={\n  \"status\": \"validated\",\n  \"frequency\": { \"$lte\": \"{{ $json.currentTime }}\" },\n  \"lastSentDate\": { \"$ne\": \"{{ $json.today }}\" },\n  \"newsletter_status\": \"activated\"\n}"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.3,
+      "position": [
+        -176,
+        0
+      ],
+      "id": "145d6983-6840-41d6-8fb3-ad166ac239ee",
+      "name": "Get_All_Users",
+      "credentials": {
+        "mongoDb": {
+          "id": "To3mn2k2mX2kxOWy",
+          "name": "MongoDB account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// L'heure et la date de Paris au début du passage\nconst now = $now.setZone('Europe/Paris');\n\nreturn [{\n  json: {\n    // Heure actuelle, ex. 08:15\n    currentTime: now.toFormat('HH:mm'),\n    // Date du jour, pour savoir qui a déjà reçu son mail, ex. 2026-12-28\n    today: now.toFormat('yyyy-MM-dd')\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -352,
+        0
+      ],
+      "id": "3d9f3ca8-3050-4e6b-8e24-ba29001f8aa0",
+      "name": "Hour_of_now"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "collection": "users_v2",
+        "updateKey": "_id",
+        "fields": "=lastSentDate, sentAt",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.3,
+      "position": [
+        1056,
+        -16
+      ],
+      "id": "9a226045-edc1-479a-ab60-692c621d6a1c",
+      "name": "Update_hasReceivedToday_Status",
+      "credentials": {
+        "mongoDb": {
+          "id": "To3mn2k2mX2kxOWy",
+          "name": "MongoDB account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "newsletter@persona.local",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Votre newsletter Persona",
+        "html": "={{ $json.htmlBody }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        640,
+        0
+      ],
+      "id": "07799f29-6cbc-42cd-bbf5-84074c4b91c9",
+      "name": "Send an Email",
+      "webhookId": "959456a4-d255-4471-b7c0-291c93b1348f",
+      "credentials": {
+        "smtp": {
+          "id": "zaFfps0TiT23utPl",
+          "name": "SMTP account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "collection": "articles_v2",
+        "options": {},
+        "query": "={\n  \"filtered\": true,\n  \"date_publication\": { \"$gte\": \"{{ $now.minus({ hours: 24 }).toUTC().toISO() }}\" }\n}"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.3,
+      "position": [
+        32,
+        0
+      ],
+      "id": "3d0be20c-73f3-4a0d-852f-0b2959a43a53",
+      "name": "Database_Articles",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mongoDb": {
+          "id": "To3mn2k2mX2kxOWy",
+          "name": "MongoDB account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Tous les articles triés des dernières 24 h\nconst articles = $input.all().map(item => item.json).filter(article => article.link && article.themes);\n\n// Pour chaque client...\nreturn $('Get_All_Users').all().map(user => {\n\n  // Ses centres d'intérêt, tels qu'il les a écrits (pour l'affichage)\n  const interests = (user.json.interests || []).map(interest => interest.trim());\n\n  const selected = articles\n\n    // Calcule le score de chaque article pour ce client\n    .map(article => {\n\n      // Les goûts du client présents dans l'article, avec leur note, du mieux noté au moins bien noté\n      const matches = interests\n        .filter(interest => article.themes.includes(interest.toLowerCase()))\n        .map(interest => ({ interest, note: article.notes[interest.toLowerCase()] }))\n        .sort((a, b) => b.note - a.note);\n\n      // Garde la meilleure note, ou 0 si aucun thème ne correspond\n      return { ...article, matches, score: matches.length > 0 ? matches[0].note : 0 };\n    })\n\n    // Enlève les articles qui ne le concernent pas\n    .filter(article => article.score > 0)\n\n    // Les mieux notés d'abord ; à score égal, le plus récent\n    .sort((a, b) => b.score - a.score || b.date_publication.localeCompare(a.date_publication))\n\n    // 10 maximum\n    .slice(0, 10);\n\n  // Une ligne par client, avec ses goûts et sa liste d'articles (vide si rien ne correspond)\n  return { json: { _id: String(user.json._id), email: user.json.email, interests, articles: selected } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "id": "631d121f-cd7f-47a5-a1b5-002a7dc288cf",
+      "name": "Choose_Articles"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Affiche un texte tel quel, même s'il contient des caractères spéciaux du HTML\nconst safe = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\n// Fabrique une étiquette bleue, pour un centre d'intérêt\nconst buildTag = text => `<span style=\"display: inline-block; margin: 4px; padding: 5px 12px; font-size: 13px; color: #0056b3; background-color: #e7f1ff; border-radius: 14px;\">${safe(text)}</span>`;\n\n// Fabrique le bloc HTML d'un seul article\nconst buildArticle = article => `\n          <div style=\"margin-bottom: 30px; padding: 20px; background-color: #f8f9fa; border-radius: 8px; border-left: 4px solid #0056b3;\">\n            <h2 style=\"margin-top: 0; margin-bottom: 10px; font-size: 18px;\">\n              <a href=\"${article.link}\" style=\"color: #212529; text-decoration: none;\">${article.title}</a>\n            </h2>\n            <span style=\"display: inline-block; margin-bottom: 10px; font-size: 12px; color: #ffffff; background-color: #6c757d; padding: 3px 8px; border-radius: 4px; text-transform: uppercase;\">\n              Source : ${article.media}\n            </span>\n            <p style=\"color: #0056b3; font-size: 13px; margin: 0 0 10px;\">\n              Pertinence : ${article.matches.map(match => `<strong>${safe(match.interest)}</strong> ${match.note}/10`).join(' · ')}\n            </p>\n            <p style=\"color: #495057; font-size: 14px; line-height: 1.5; margin-bottom: 15px;\">\n              ${article.resume}\n            </p>\n            <a href=\"${article.link}\" style=\"color: #0056b3; font-size: 14px; text-decoration: none; font-weight: bold;\">\n              Lire l'article complet →\n            </a>\n          </div>\n  `;\n\n// Bloc affiché quand aucun article ne correspond au client\nconst emptyMessage = `\n          <div style=\"margin-bottom: 30px; padding: 20px; background-color: #f8f9fa; border-radius: 8px; border-left: 4px solid #0056b3;\">\n            <p style=\"color: #495057; font-size: 14px; line-height: 1.5; margin: 0;\">\n              Aucune actualité ne correspond à vos centres d'intérêt aujourd'hui.<br>\n              Ajoutez-en d'autres depuis votre compte Persona.\n            </p>\n          </div>\n  `;\n\n// Rappelle au client ce qu'il a demandé, et annonce le nombre d'articles\nconst buildIntro = user => {\n\n  // La phrase change selon le nombre d'articles, et disparaît s'il n'y en a aucun\n  const count = user.articles.length;\n  const sentence = count === 0 ? '' : count === 1 ? \"Voici l'article le plus pertinent :\" : `Voici les ${count} articles les plus pertinents :`;\n\n  return `\n          <div style=\"text-align: center; margin-bottom: 30px;\">\n            <p style=\"color: #495057; font-size: 15px; margin: 0 0 10px;\">Vous avez demandé des actualités sur :</p>\n            <div>${user.interests.map(buildTag).join('')}</div>\n            <p style=\"color: #495057; font-size: 15px; margin: 15px 0 0;\">${sentence}</p>\n          </div>\n  `;\n};\n\n// Le template global de l'e-mail, avec le contenu du client au milieu\nconst buildEmail = content => `\n  <!DOCTYPE html>\n  <html>\n  <head>\n    <meta charset=\"UTF-8\">\n    <title>Votre Newsletter Persona</title>\n  </head>\n  <body style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #e9ecef; margin: 0; padding: 0;\">\n\n    <!-- Le fond gris : c'est lui qui crée la marge autour de la carte blanche -->\n    <div style=\"background-color: #e9ecef; padding: 40px 15px;\">\n\n      <!-- La carte blanche -->\n      <div style=\"max-width: 600px; margin: 0 auto; background-color: #ffffff; padding: 30px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);\">\n\n        <div style=\"text-align: center; border-bottom: 2px solid #f8f9fa; padding-bottom: 20px; margin-bottom: 30px;\">\n          <h1 style=\"color: #0056b3; margin: 0; font-size: 24px;\">Persona</h1>\n          <p style=\"color: #6c757d; font-size: 14px; margin-top: 5px;\">L'actualité triée pour vous.</p>\n        </div>\n\n        ${content}\n\n        <div style=\"margin-top: 40px; padding-top: 20px; border-top: 1px solid #f8f9fa; text-align: center;\">\n          <p style=\"color: #adb5bd; font-size: 12px; margin: 0;\">\n            Vous recevez cet e-mail car vous êtes abonné à la newsletter Persona.\n          </p>\n          <p style=\"color: #adb5bd; font-size: 12px; margin-top: 10px;\">\n            Pour vous désabonner, connectez-vous à Persona puis tapez /newsletter.\n          </p>\n        </div>\n\n      </div>\n    </div>\n  </body>\n  </html>\n`;\n\n// Pour chaque client reçu de Choose_Articles...\nreturn $input.all().map(item => {\n  const user = item.json;\n\n  // S'il a des articles, on met les blocs à la suite ; sinon, on met le message\n  const articlesHtml = user.articles.length > 0 ? user.articles.map(buildArticle).join('') : emptyMessage;\n\n  // Une ligne par client : de quoi envoyer le mail, puis marquer le client comme servi\n  return {\n    json: {\n      _id: user._id,\n      email: user.email,\n      articleCount: user.articles.length,\n      htmlBody: buildEmail(buildIntro(user) + articlesHtml)\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        0
+      ],
+      "id": "00b8d1fe-7e16-41d5-b0b1-a60ea85e0fc7",
+      "name": "Build_HTML"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "80ab601d-28d8-49e0-8e4b-c9f69942be21",
+              "name": "=_id",
+              "value": "={{ $('Build_HTML').item.json._id }}",
+              "type": "string"
+            },
+            {
+              "id": "4bc48da6-27e7-4f20-9959-9328e30de97e",
+              "name": "lastSentDate",
+              "value": "={{ $('Hour_of_now').first().json.today }}",
+              "type": "string"
+            },
+            {
+              "id": "5c1e1a83-bc25-44a7-a026-fb9f1e068a22",
+              "name": "sentAt",
+              "value": "={{ $now.setZone('Europe/Paris').toFormat('HH:mm') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        864,
+        -16
+      ],
+      "id": "ce11387c-40a1-4c34-a82b-0bd7a0d8229b",
+      "name": "Mark_As_Served"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -576,
+        0
+      ],
+      "id": "4bf0bcdc-f5d9-4d8b-9222-1f17fae00572",
+      "name": "Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Get_All_Users": {
+      "main": [
+        [
+          {
+            "node": "Database_Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hour_of_now": {
+      "main": [
+        [
+          {
+            "node": "Get_All_Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send an Email": {
+      "main": [
+        [
+          {
+            "node": "Mark_As_Served",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Database_Articles": {
+      "main": [
+        [
+          {
+            "node": "Choose_Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose_Articles": {
+      "main": [
+        [
+          {
+            "node": "Build_HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build_HTML": {
+      "main": [
+        [
+          {
+            "node": "Send an Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark_As_Served": {
+      "main": [
+        [
+          {
+            "node": "Update_hasReceivedToday_Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger": {
+      "main": [
+        [
+          {
+            "node": "Hour_of_now",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "5e502e75-66cd-4733-8ec9-6aa120c7ba54",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9632ba0af55fdddb7d1be66e7a87ba7a71c071ce28b46dc4056e01b156eee628"
+  },
+  "nodeGroups": [],
+  "id": "nPoGF4hEnnUnXBa6",
+  "tags": []
+}

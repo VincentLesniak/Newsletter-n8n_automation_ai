@@ -1,0 +1,282 @@
+{
+  "name": "Get_Actuality_v2",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 50
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -848,
+        -224
+      ],
+      "id": "9623ef4b-27e8-4c0e-817d-9298e4ddc3f5",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "collection": "articles_v2",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.3,
+      "position": [
+        144,
+        -224
+      ],
+      "id": "efd864fb-1921-435b-a5e9-b99b60007b76",
+      "name": "Get_Existants",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mongoDb": {
+          "id": "To3mn2k2mX2kxOWy",
+          "name": "MongoDB account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Les liens des articles déjà dans la base\nconst existing = new Set($input.all().map(item => item.json.link));\n\n// La limite : il y a 24 h\nconst limit = $now.minus({ hours: 24 }).toMillis();\n\n// Parcourt les articles reçus de tous les flux\nreturn $('Informations_Cleaner').all().flatMap(item => {\n  const article = item.json;\n\n  // Article sans lien : on l'ignore\n  if (!article.link) return [];\n\n  // Déjà connu : on l'ignore, son statut ne bouge pas\n  if (existing.has(article.link)) return [];\n\n  // Sans date, ou publié il y a plus de 24 h : inutile de le faire trier par l'IA\n  if (!article.date_publication || new Date(article.date_publication).getTime() < limit) return [];\n\n  // Le retient, au cas où il serait aussi dans un autre flux\n  existing.add(article.link);\n\n  // Nouveau : on l'ajoute avec le statut \"pas encore trié\"\n  return [{ json: { ...article, filtered: false } }];\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        -224
+      ],
+      "id": "4daee94c-6e49-448c-87b5-5146d71e5c1c",
+      "name": "News_Articles"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "articles_v2",
+        "fields": "media, title, resume, link, date_publication, filtered",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.3,
+      "position": [
+        560,
+        -224
+      ],
+      "id": "1c46a61c-6160-4f55-ab9f-65fcde829a38",
+      "name": "Add_Articles",
+      "credentials": {
+        "mongoDb": {
+          "id": "To3mn2k2mX2kxOWy",
+          "name": "MongoDB account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "EICKWpB7pEoC0bL4",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/EICKWpB7pEoC0bL4",
+          "cachedResultName": "Sort_Articles_v2"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        752,
+        -224
+      ],
+      "id": "13a1682f-32c8-470f-81f2-ed3dafa162bc",
+      "name": "Start_Sort"
+    },
+    {
+      "parameters": {
+        "jsCode": "// La liste des flux : pour en ajouter un, on ajoute une ligne\nreturn [\n  // Actualité générale\n  { json: { media: 'Le Monde', url: 'https://www.lemonde.fr/rss/une.xml' } },\n\n  // Politique\n  { json: { media: 'franceinfo Politique', url: 'https://www.francetvinfo.fr/politique.rss' } },\n\n  // Économie\n  { json: { media: 'franceinfo Économie', url: 'https://www.francetvinfo.fr/economie.rss' } },\n\n  // Sport\n  { json: { media: 'franceinfo Sport', url: 'https://www.francetvinfo.fr/sports.rss' } },\n\n  // Culture et cinéma\n  { json: { media: 'franceinfo Culture', url: 'https://www.francetvinfo.fr/culture.rss' } },\n  { json: { media: 'Écran Large', url: 'https://www.ecranlarge.com/feed' } },\n\n  // Science\n  { json: { media: 'Le Monde Sciences', url: 'https://www.lemonde.fr/sciences/rss_full.xml' } },\n  { json: { media: 'Futura', url: 'https://www.futura-sciences.com/rss/actualites.xml' } },\n\n  // Jeux vidéo\n  { json: { media: 'jeuxvideo.com', url: 'https://www.jeuxvideo.com/rss/rss-news.xml' } },\n\n  // Technologie\n  { json: { media: 'Le Monde Pixels', url: 'https://www.lemonde.fr/pixels/rss_full.xml' } },\n  { json: { media: 'Korben', url: 'https://korben.info/feed' } },\n  { json: { media: 'Next', url: 'https://next.ink/feed/' } },\n  { json: { media: 'Journal du Geek', url: 'https://www.journaldugeek.com/feed/' } },\n\n  // Intelligence artificielle\n  { json: { media: 'ActuIA', url: 'https://www.actuia.com/feed' } },\n  { json: { media: 'Le Monde Informatique IA', url: 'https://www.lemondeinformatique.fr/flux/donnees-ia.xml' } },\n\n  // Cybersécurité\n  { json: { media: 'CERT-FR', url: 'https://cert.cyber.gouv.fr/feed/' } },\n  { json: { media: 'ZATAZ', url: 'https://www.zataz.com/feed/' } },\n  { json: { media: 'Le Monde Informatique Cybersécurité', url: 'https://www.lemondeinformatique.fr/flux/cybersecurite-conformite.xml' } },\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -592,
+        -224
+      ],
+      "id": "ec88896f-a056-4286-b7eb-e15b4d868982",
+      "name": "Feeds_List"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        -368,
+        -224
+      ],
+      "id": "45331bb0-011a-45cb-beba-2151838d4ed2",
+      "name": "Read_Feeds",
+      "executeOnce": false,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "171c7804-346d-42e4-bfc0-bc3dc0b30b9a",
+              "name": "media",
+              "value": "={{ $('Feeds_List').item.json.media }}",
+              "type": "string"
+            },
+            {
+              "id": "c64d14de-e31a-4607-968d-c9ce1e1124ab",
+              "name": "title",
+              "value": "={{ $json.title }}",
+              "type": "string"
+            },
+            {
+              "id": "90797132-affa-4e1d-8799-357df0594b0b",
+              "name": "resume",
+              "value": "={{ $json.content }}",
+              "type": "string"
+            },
+            {
+              "id": "e085000b-c058-40c6-8ede-92e0855d8c55",
+              "name": "link",
+              "value": "={{ $json.link }}",
+              "type": "string"
+            },
+            {
+              "id": "2df12c0f-3df4-4657-b675-a089482f92be",
+              "name": "date_publication",
+              "value": "={{ $json.isoDate }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -112,
+        -224
+      ],
+      "id": "037ad65f-f920-48cf-9598-7ff5e167f4ed",
+      "name": "Informations_Cleaner"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Feeds_List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get_Existants": {
+      "main": [
+        [
+          {
+            "node": "News_Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "News_Articles": {
+      "main": [
+        [
+          {
+            "node": "Add_Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add_Articles": {
+      "main": [
+        [
+          {
+            "node": "Start_Sort",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Feeds_List": {
+      "main": [
+        [
+          {
+            "node": "Read_Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read_Feeds": {
+      "main": [
+        [
+          {
+            "node": "Informations_Cleaner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Informations_Cleaner": {
+      "main": [
+        [
+          {
+            "node": "Get_Existants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "232e063b-e39d-496b-bb75-6f4310707b32",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9632ba0af55fdddb7d1be66e7a87ba7a71c071ce28b46dc4056e01b156eee628"
+  },
+  "nodeGroups": [],
+  "id": "wBZLhUNSXVVtZ7vf",
+  "tags": []
+}
